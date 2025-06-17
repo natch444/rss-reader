@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RSS Feed Reader</title>
+    <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>RSS Feed Reader</h1>
+            <span class="header-subtitle">Stay updated with your favorite sources</span>
+            <button class="theme-toggle" onclick="toggleTheme()">
+                <span id="theme-icon">🌙</span>
+            </button>
+        </div>
+
+        <div class="controls">
+            <div class="controls-row">
+                <div class="controls-group">
+                    <button class="btn refresh-btn" onclick="refreshAllFeeds()">refresh</button>
+                </div>
+                <div class="controls-group">
+                    <button class="btn active" onclick="filterFeeds('all', this)">all</button>
+                    <button class="btn" onclick="filterFeeds('tech', this)">tech</button>
+                    <button class="btn" onclick="filterFeeds('news', this)">news</button>
+                    <button class="btn" onclick="toggleCompactMode()">compact</button>
+                </div>
+                <div class="stats" id="stats">Loading...</div>
+            </div>
+        </div>
+
+        <div id="loading" class="loading" style="display: none;">
+            <div class="loading-text">Loading feeds</div>
+        </div>
+
+        <div id="feeds-container" class="feeds-container"></div>
+    </div>
+
+    <script>
+        // CONFIGURATION - Edit these RSS feeds to customize your reader
+        const RSS_FEEDS = [
+            {
+                name: "CERT-FR | Alerte",
+                url: "https://www.cert.ssi.gouv.fr/alerte/feed/www.cert.ssi.gouv.fr.xml",
+                category: "tech"
+            },
+            {
+                name: "Hacker News",
+                url: "https://hnrss.org/frontpage",
+                category: "tech"
+            },
+            {
+                name: "BBC Tech",
+                url: "http://feeds.bbci.co.uk/news/technology/rss.xml",
+                category: "tech"
+            },
+            {
+                name: "BBC News",
+                url: "http://feeds.bbci.co.uk/news/rss.xml",
+                category: "news"
+            },
+            {
+                name: "NPR News",
+                url: "https://feeds.npr.org/1001/rss.xml",
+                category: "news"
+            }
+        ];
+
+        let currentFilter = 'all';
+        let feedsData = {};
+        let isCompactMode = false;
+
+        // Multiple CORS proxies for better reliability
+        const CORS_PROXIES = [
+            'https://api.allorigins.win/get?url=',
+            'https://corsproxy.io/?',
+            'https://cors-anywhere.herokuapp.com/'
+        ];
+
+        let currentProxyIndex = 0;
+
+        // Theme management
+        function toggleTheme() {
+            const currentTheme = document.documentElement.getAttribute('data-theme');
+            const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+            
+            document.documentElement.setAttribute('data-theme', newTheme);
+            document.getElementById('theme-icon').textContent = newTheme === 'dark' ? '☀️' : '🌙';
+            
+            // Note: localStorage not available in Claude artifacts
+        }
+
+        // Initialize theme
+        function initTheme() {
+            const savedTheme = 'dark'; // Default theme since localStorage not available
+            document.documentElement.setAttribute('data-theme', savedTheme);
+            document.getElementById('theme-icon').textContent = savedTheme === 'dark' ? '☀️' : '🌙';
+        }
+
+        function toggleCompactMode() {
+            isCompactMode = !isCompactMode;
+            document.body.classList.toggle('compact-mode', isCompactMode);
+        }
+
+        // Improved date parsing to handle various RSS date formats
+        function parseRSSDate(dateString) {
+            if (!dateString) return new Date(0);
+            
+            // Handle different date formats common in RSS feeds
+            const patterns = [
+                // RFC 2822 format: "Mon, 15 Jan 2024 10:30:00 GMT"
+                /^[A-Za-z]{3},?\s+\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{2}:\d{2}:\d{2}/,
+                // ISO 8601 format: "2024-01-15T10:30:00Z"
+                /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/,
+                // Simple date: "2024-01-15"
+                /^\d{4}-\d{2}-\d{2}/
+            ];
+
+            try {
+                return new Date(dateString);
+            } catch (error) {
+                console.warn('Could not parse date:', dateString);
+                return new Date(0);
+            }
+        }
+
+        async function fetchRSSFeed(feedUrl) {
+            for (let i = 0; i < CORS_PROXIES.length; i++) {
+                const proxyIndex = (currentProxyIndex + i) % CORS_PROXIES.length;
+                const proxy = CORS_PROXIES[proxyIndex];
+                
+                try {
+                    console.log(`Trying to fetch ${feedUrl} with proxy ${proxy}`);
+                    
+                    const response = await fetch(proxy + encodeURIComponent(feedUrl), {
+                        method: 'GET',
+                        headers: {
+                            'Accept': 'application/rss+xml, application/xml, text/xml, */*'
+                        }
+                    });
+                    
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                    }
+                    
+                    let xmlText;
+                    if (proxy.includes('allorigins')) {
+                        const data = await response.json();
+                        xmlText = data.contents;
+                    } else {
+                        xmlText = await response.text();
+                    }
+                    
+                    const parser = new DOMParser();
+                    const xmlDoc = parser.parseFromString(xmlText, 'text/xml');
+                    
+                    // Check for XML parsing errors
+                    const parseError = xmlDoc.querySelector('parsererror');
+                    if (parseError) {
+                        throw new Error('XML parsing error: ' + parseError.textContent);
+                    }
+                    
+                    // Handle both RSS and Atom feeds
+                    let items = xmlDoc.querySelectorAll('item');
+                    if (items.length === 0) {
+                        items = xmlDoc.querySelectorAll('entry'); // Atom feeds
+                    }
+                    
+                    const feedItems = [];
+                    
+                    Array.from(items).forEach((item) => {
+                        // Handle both RSS and Atom formats
+                        const title = item.querySelector('title')?.textContent || 'No title';
+                        const link = item.querySelector('link')?.textContent || 
+                                   item.querySelector('link')?.getAttribute('href') || '#';
+                        const description = item.querySelector('description')?.textContent || 
+                                          item.querySelector('summary')?.textContent || 
+                                          item.querySelector('content')?.textContent || '';
+                        const pubDate = item.querySelector('pubDate')?.textContent || 
+                                      item.querySelector('published')?.textContent || 
+                                      item.querySelector('updated')?.textContent || '';
+                        
+                        feedItems.push({
+                            title: title.trim(),
+                            link: link.trim(),
+                            description: description.trim(),
+                            pubDate: pubDate.trim(),
+                            parsedDate: parseRSSDate(pubDate)
+                        });
+                    });
+                    
+                    // Sort by date (most recent first)
+                    feedItems.sort((a, b) => b.parsedDate - a.parsedDate);
+                    
+                    // Limit to 15 most recent items
+                    const limitedItems = feedItems.slice(0, 15);
+                    
+                    console.log(`Successfully fetched ${limitedItems.length} items from ${feedUrl}`);
+                    return limitedItems;
+                    
+                } catch (error) {
+                    console.error(`Proxy ${proxy} failed:`, error);
+                    if (i === CORS_PROXIES.length - 1) {
+                        console.error('All proxies failed for:', feedUrl);
+                        return [];
+                    }
+                }
+            }
+            
+            return [];
+        }
+
+        function stripHtmlTags(html) {
+            const tmp = document.createElement('div');
+            tmp.innerHTML = html;
+            return tmp.textContent || tmp.innerText || '';
+        }
+
+        function formatDate(dateString) {
+            try {
+                const date = parseRSSDate(dateString);
+                const now = new Date();
+                const diffMs = now - date;
+                const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+                const diffDays = Math.floor(diffHours / 24);
+                
+                if (diffHours < 1) return 'just now';
+                if (diffHours < 24) return `${diffHours}h ago`;
+                if (diffDays < 7) return `${diffDays}d ago`;
+                if (diffDays < 30) return `${Math.floor(diffDays / 7)}w ago`;
+                
+                return date.toLocaleDateString('en-US', { 
+                    month: 'short', 
+                    day: 'numeric',
+                    year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined
+                });
+            } catch (error) {
+                return 'unknown';
+            }
+        }
+
+        function getDomain(url) {
+            try {
+                return new URL(url).hostname.replace('www.', '');
+            } catch {
+                return 'unknown';
+            }
+        }
+
+        function renderFeed(feed, items) {
+            const feedSection = document.createElement('div');
+            feedSection.className = 'feed-section';
+            feedSection.dataset.category = feed.category;
+
+            let itemsHtml = '';
+            if (items.length === 0) {
+                itemsHtml = '<div class="error">Failed to load feed or no items available</div>';
+            } else {
+                items.forEach((item, index) => {
+                    const cleanDescription = stripHtmlTags(item.description);
+                    const domain = getDomain(item.link);
+                    const shortDescription = cleanDescription.length > 200 ? 
+                        cleanDescription.substring(0, 200) + '...' : cleanDescription;
+                    
+                    itemsHtml += `
+                        <div class="feed-item">
+                            <div class="item-number">${index + 1}.</div>
+                            <div class="item-content">
+                                <div class="item-title">
+                                    <a href="${item.link}" target="_blank" rel="noopener noreferrer">
+                                        ${item.title}
+                                    </a>
+                                </div>
+                                <div class="item-meta">
+                                    ${formatDate(item.pubDate)}<span class="separator">|</span>${domain}
+                                </div>
+                                ${shortDescription ? `<div class="item-description">${shortDescription}</div>` : ''}
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+
+            feedSection.innerHTML = `
+                <div class="feed-header">
+                    ${feed.name} (${items.length} items)
+                </div>
+                <div class="feed-items">
+                    ${itemsHtml}
+                </div>
+            `;
+
+            return feedSection;
+        }
+
+        function filterFeeds(category, buttonElement) {
+            currentFilter = category;
+            
+            // Update active button
+            document.querySelectorAll('.controls .btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            if (buttonElement) {
+                buttonElement.classList.add('active');
+            }
+
+            // Filter feed sections
+            const feedSections = document.querySelectorAll('.feed-section');
+            let visibleCount = 0;
+            let totalItems = 0;
+            
+            feedSections.forEach(section => {
+                if (category === 'all' || section.dataset.category === category) {
+                    section.style.display = 'block';
+                    visibleCount++;
+                    const items = section.querySelectorAll('.feed-item').length;
+                    totalItems += items;
+                } else {
+                    section.style.display = 'none';
+                }
+            });
+
+            updateStats(visibleCount, totalItems);
+        }
+
+        function updateStats(feedCount, itemCount) {
+            const statsEl = document.getElementById('stats');
+            const lastUpdate = new Date().toLocaleTimeString('en-US', { 
+                hour12: false, 
+                hour: '2-digit', 
+                minute: '2-digit' 
+            });
+            statsEl.textContent = `${feedCount} feeds, ${itemCount} items (updated ${lastUpdate})`;
+        }
+
+        async function loadAllFeeds() {
+            const container = document.getElementById('feeds-container');
+            const loading = document.getElementById('loading');
+            
+            loading.style.display = 'block';
+            container.innerHTML = '';
+            feedsData = {};
+
+            console.log('Starting to load feeds...');
+
+            // Load feeds in parallel but with some delay to avoid overwhelming servers
+            const results = [];
+            for (let i = 0; i < RSS_FEEDS.length; i++) {
+                const feed = RSS_FEEDS[i];
+                console.log(`Loading feed ${i + 1}/${RSS_FEEDS.length}: ${feed.name}`);
+                
+                // Add small delay between requests
+                if (i > 0) {
+                    await new Promise(resolve => setTimeout(resolve, 500));
+                }
+                
+                const items = await fetchRSSFeed(feed.url);
+                feedsData[feed.name] = items;
+                results.push({ feed, items });
+                
+                // Render each feed as it loads for better user experience
+                const feedElement = renderFeed(feed, items);
+                container.appendChild(feedElement);
+            }
+
+            // Apply current filter
+            filterFeeds(currentFilter);
+            loading.style.display = 'none';
+            
+            console.log('All feeds loaded successfully');
+        }
+
+        function refreshAllFeeds() {
+            console.log('Refreshing all feeds...');
+            // Rotate to next proxy for better reliability
+            currentProxyIndex = (currentProxyIndex + 1) % CORS_PROXIES.length;
+            loadAllFeeds();
+        }
+
+        // Auto-refresh feeds every 15 minutes
+        setInterval(() => {
+            console.log('Auto-refreshing feeds...');
+            refreshAllFeeds();
+        }, 15 * 60 * 1000);
+
+        // Initialize the application
+        document.addEventListener('DOMContentLoaded', () => {
+            initTheme();
+            loadAllFeeds();
+        });
+    </script>
+</body>
+</html>
