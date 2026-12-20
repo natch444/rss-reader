@@ -31,7 +31,7 @@ jobs:
         run: python3 scripts/fetch_feeds.py --config feeds.config.json --out _site/data/feeds.json
 
       - name: Assemble site
-        run: cp index.html app.js styles.css feeds.config.json _site/
+        run: cp -r index.html app.js styles.css feeds.config.json manifest.webmanifest icons _site/
 
       - name: Setup Pages
         uses: actions/configure-pages@v4
