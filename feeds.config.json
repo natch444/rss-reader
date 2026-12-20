@@ -1,0 +1,11 @@
+[
+  { "name": "The Hacker News", "url": "https://feeds.feedburner.com/TheHackersNews", "category": "security" },
+  { "name": "Hacker News", "url": "https://hnrss.org/frontpage", "category": "security" },
+  { "name": "Vuln High", "url": "https://cvefeed.io/rssfeed/severity/high.xml", "category": "security" },
+  { "name": "Zero Days", "url": "https://www.zerodayinitiative.com/rss/published/", "category": "security" },
+  { "name": "CERT-FR | Alerte", "url": "https://cert.cyber.gouv.fr/alerte/feed/", "category": "security" },
+  { "name": "CERT-FR | Menaces & Compromission", "url": "https://cert.cyber.gouv.fr/cti/feed/", "category": "security" },
+  { "name": "BBC Tech", "url": "https://feeds.bbci.co.uk/news/technology/rss.xml", "category": "tech" },
+  { "name": "BBC News", "url": "https://feeds.bbci.co.uk/news/rss.xml", "category": "news" },
+  { "name": "NPR News", "url": "https://feeds.npr.org/1001/rss.xml", "category": "news" }
+]
