@@ -1,11 +1,14 @@
 name: Deploy RSS Feed Reader
 
+# Actions are pinned by commit SHA (not by moving tags like @v7) so a runtime
+# bump (e.g. to node26) can never slip in without an explicit edit here.
 on:
   push:
     branches: ["main"]
   schedule:
-    # Refresh the feed snapshot every 30 minutes.
-    - cron: "*/30 * * * *"
+    # Refresh the feed snapshot every ~30 minutes. Off-peak minutes on purpose:
+    # GitHub delays or drops scheduled runs at :00/:30, its busiest times.
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -25,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (node24)
 
       - name: Fetch feeds into data/feeds.json
         run: python3 scripts/fetch_feeds.py --config feeds.config.json --out _site/data/feeds.json
@@ -34,13 +37,13 @@ jobs:
         run: cp -r index.html app.js styles.css feeds.config.json manifest.webmanifest icons _site/
 
       - name: Setup Pages
-        uses: actions/configure-pages@v4
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0 (node24)
 
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1 (upload-artifact v7.0.1, node24)
         with:
           path: '_site'
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1 (node24)
